@@ -414,19 +414,19 @@ private fun FileManagerScreen() {
                     }
                 },
                 navigationIcon = {
-                    if (!isRoot) {
-                        IconButton(onClick = {
-                            if (backStack.isNotEmpty()) {
-                                currentDirectory = backStack.removeAt(backStack.lastIndex)
-                            } else {
-                                currentDirectory = root
+                    IconButton(onClick = {
+                        when {
+                            backStack.isNotEmpty() -> currentDirectory = backStack.removeAt(backStack.lastIndex)
+                            !isRoot -> currentDirectory = root
+                            searchText.isNotBlank() || activeCategory != "همه" -> {
+                                searchText = ""
+                                activeCategory = "همه"
                             }
-                            activeCategory = "همه"
-                            searchText = ""
-                            refreshFiles()
-                        }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "بازگشت")
+                            else -> Toast.makeText(context, "در صفحه اصلی هستید", Toast.LENGTH_SHORT).show()
                         }
+                        refreshFiles()
+                    }) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "بازگشت")
                     }
                 },
                 actions = {
