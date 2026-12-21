@@ -54,8 +54,13 @@ object FileOperations {
             val targetDirectory = destination.createDirectory(targetName)
                 ?: throw IllegalStateException("Cannot create destination folder")
 
-            for (child in source.listFiles()) {
-                copyNode(resolver, child, targetDirectory)
+            try {
+                for (child in source.listFiles()) {
+                    copyNode(resolver, child, targetDirectory)
+                }
+            } catch (error: Exception) {
+                targetDirectory.delete()
+                throw error
             }
             return targetDirectory
         }
