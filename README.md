@@ -43,7 +43,7 @@
 
 ## ساخت پروژه
 
-نیازمندی‌ها: JDK 17، Android SDK 36 و Gradle 8.11.1.
+نیازمندی‌ها: JDK 17، Android SDK 36 و Gradle 9.9.3.
 
 ```bash
 gradle --no-daemon testDebugUnitTest assembleDebug
