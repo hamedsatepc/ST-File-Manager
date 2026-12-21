@@ -1,32 +1,52 @@
-# ST File Manager
+# مدیر فایل ST | ST File Manager
 
-A modern, dark-purple Android file manager built with Kotlin and Jetpack Compose.
+مدیر فایل اندرویدی سبک با رابط فارسی، تم بنفش تیره و دسترسی امن به فایل‌ها.
 
-## Features
+## امکانات نسخه 1.1.0
 
-- Browse a folder selected by the user through Android's Storage Access Framework (SAF).
-- Navigate folders and search by file name.
-- Filter images, videos, audio, documents, and archives.
-- Sort by name, size, or modified date.
-- Create folders, rename and delete items.
-- Copy or move individual files between folders using the in-app paste action.
-- Extract ZIP archives into the current folder.
-- Open files with apps installed on the device.
+- مرور پوشه‌ای که کاربر با انتخاب‌گر رسمی اندروید انتخاب می‌کند.
+- حفظ دسترسی همان پوشه پس از بستن و باز کردن برنامه.
+- پیمایش پوشه‌ها و بازگشت به مسیر قبلی.
+- جست‌وجوی نام فایل در پوشه فعلی.
+- فیلتر پوشه‌ها، تصاویر، ویدئو، صوت، اسناد و ZIP.
+- مرتب‌سازی بر اساس نام، اندازه و تاریخ آخرین تغییر.
+- نمایش یا مخفی‌کردن فایل‌های مخفی.
+- ساخت پوشه، تغییر نام، حذف و نمایش جزئیات.
+- باز کردن و اشتراک‌گذاری فایل با برنامه‌های نصب‌شده.
+- کپی و انتقال فایل و پوشه به مسیر انتخاب‌شده.
+- استخراج ZIP با محافظت در برابر مسیرهای مخرب و محدودیت حجم خروجی.
+- پردازش عملیات سنگین در پس‌زمینه برای کاهش احتمال قفل‌شدن رابط کاربری.
 
-## Requirements
+## حریم خصوصی و مجوزها
 
-- Android 8.0 (API 26) or newer.
-- JDK 17 for building.
-- Android Studio or Gradle 8.9.
+برنامه مجوز اینترنت یا دسترسی گسترده به حافظه درخواست نمی‌کند. کاربر دسترسی خواندن و نوشتن را فقط برای پوشه‌ای که از انتخاب‌گر سیستم انتخاب می‌کند، اعطا می‌کند. فایل‌ها به سروری ارسال نمی‌شوند.
 
-The app does not request broad storage permissions. Choose a folder with the system folder picker to grant access.
+متن کامل سیاست حریم خصوصی در [PRIVACY.md](PRIVACY.md) قرار دارد.
 
-## Build
+## مشخصات فنی
+
+- Kotlin و Jetpack Compose
+- Android 8.0 (API 26) به بالا
+- Compile SDK / Target SDK: 36
+- Java 17
+- Application ID: `com.hamedsate.stfilemanager`
+
+## ساخت پروژه
+
+نیازمندی‌ها: JDK 17، Android SDK 36 و Gradle 8.11.1.
 
 ```bash
-gradle assembleDebug
+gradle --no-daemon testDebugUnitTest assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+خروجی آزمایشی: `app/build/outputs/apk/debug/app-debug.apk`
 
-A GitHub Actions workflow builds the debug APK on pushes and pull requests.
+خروجی انتشار: `app/build/outputs/apk/release/app-release-unsigned.apk` (در صورت نبود کلید امضا).
+
+## امضای نسخه انتشار
+
+برای انتشار عمومی، از یک کلید خصوصی اختصاصی استفاده کنید و آن را در مخزن Git قرار ندهید. مراحل در [PUBLISHING_FA.md](PUBLISHING_FA.md) آمده است. اگر اسرار امضا در GitHub Actions تنظیم شوند، گردش‌کار نسخه Release را امضا می‌کند.
+
+## وضعیت
+
+این مخزن شامل کد نسخه اولیه انتشار است. پیش از ارسال به فروشگاه، APK امضاشده را روی چند گوشی واقعی آزمایش کنید و اسکرین‌شات‌های واقعی از محیط اجرا تهیه کنید.
