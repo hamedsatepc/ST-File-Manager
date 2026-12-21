@@ -173,6 +173,7 @@ private fun FileManagerScreen() {
     var pendingMove by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showAndroidDataNote by remember { mutableStateOf(false) }
+    var showDeviceTools by remember { mutableStateOf(false) }
 
     val legacyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -390,6 +391,11 @@ private fun FileManagerScreen() {
         return
     }
 
+    if (showDeviceTools) {
+        DeviceToolsScreen(onBack = { showDeviceTools = false })
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -502,6 +508,11 @@ private fun FileManagerScreen() {
                                     showMoreMenu = false
                                     requestStorageAccess()
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ابزارهای گوشی و چیدمان خانه") },
+                                leadingIcon = { Icon(Icons.Default.Storage, null) },
+                                onClick = { showMoreMenu = false; showDeviceTools = true }
                             )
                             DropdownMenuItem(
                                 text = { Text("درباره برنامه") },
