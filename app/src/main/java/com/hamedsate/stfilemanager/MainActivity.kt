@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -175,6 +176,7 @@ private fun FileManagerScreen() {
     var showAndroidDataNote by remember { mutableStateOf(false) }
     var showDeviceTools by remember { mutableStateOf(false) }
     var showStorageAnalysis by remember { mutableStateOf(false) }
+    var showAssistant by remember { mutableStateOf(false) }
 
     val legacyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -402,6 +404,14 @@ private fun FileManagerScreen() {
         return
     }
 
+    if (showAssistant) {
+        AssistantScreen(
+            onBack = { showAssistant = false },
+            onOpenStorageAnalysis = { showAssistant = false; showStorageAnalysis = true }
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -436,6 +446,9 @@ private fun FileManagerScreen() {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showAssistant = true }) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "دستیار هوش مصنوعی ST")
+                    }
                     if (pendingFile != null) {
                         IconButton(
                             enabled = !isBusy,
@@ -514,6 +527,11 @@ private fun FileManagerScreen() {
                                     showMoreMenu = false
                                     requestStorageAccess()
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("دستیار هوش مصنوعی ST") },
+                                leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
+                                onClick = { showMoreMenu = false; showAssistant = true }
                             )
                             DropdownMenuItem(
                                 text = { Text("تحلیل حافظه ST") },
