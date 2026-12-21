@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ST-File-Manager"
-include(":app")
+rootProject.name = "ST-Apps"
+include(":app", ":stai")
