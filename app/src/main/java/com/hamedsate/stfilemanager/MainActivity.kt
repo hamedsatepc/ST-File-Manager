@@ -231,12 +231,15 @@ private fun FileManagerScreen() {
         }
     }
 
-    fun runBackgroundOperation(successText: String, failureText: String, operation: () -> Boolean) {
+    fun runBackgroundOperation(successText: String, failureText: String, onSuccess: () -> Unit = {}, operation: () -> Boolean) {
         scope.launch {
             isBusy = true
             val result = withContext(Dispatchers.IO) { runCatching(operation).getOrDefault(false) }
             isBusy = false
-            if (result) notifyChanged(successText) else {
+            if (result) {
+                onSuccess()
+                notifyChanged(successText)
+            } else {
                 refreshKey++
                 Toast.makeText(context, failureText, Toast.LENGTH_LONG).show()
             }
@@ -281,13 +284,12 @@ private fun FileManagerScreen() {
                                 if (source != null && destination != null) {
                                     runBackgroundOperation(
                                         if (pendingMove) "انتقال انجام شد" else "کپی انجام شد",
-                                        "عملیات انجام نشد؛ ممکن است پوشه مقصد اجازه نوشتن نداشته باشد"
+                                        "عملیات انجام نشد؛ ممکن است پوشه مقصد اجازه نوشتن نداشته باشد",
+                                        onSuccess = { pendingFile = null }
                                     ) {
-                                        val result = FileOperations.transfer(
+                                        FileOperations.transfer(
                                             context.contentResolver, source, destination, pendingMove
                                         )
-                                        if (result) pendingFile = null
-                                        result
                                     }
                                 }
                             }
@@ -565,7 +567,8 @@ private fun FileManagerScreen() {
                     val name = renameText.trim()
                     val valid = name.isNotBlank() && !name.contains('/') && !name.contains('\\')
                     val parent = currentDirectory
-                    val collision = parent?.findFile(name)?.uri != target.uri
+                    val existing = parent?.findFile(name)
+                    val collision = existing != null && existing.uri != target.uri
                     val success = valid && !collision && target.renameTo(name)
                     renameTarget = null
                     notifyChanged(if (success) "نام تغییر کرد" else "تغییر نام انجام نشد")
@@ -584,9 +587,10 @@ private fun FileManagerScreen() {
             text = { Text("«${target.name}» حذف شود؟ این کار قابل بازگشت نیست.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val success = target.delete()
                     deleteTarget = null
-                    notifyChanged(if (success) "حذف شد" else "حذف انجام نشد")
+                    runBackgroundOperation("حذف انجام شد", "حذف انجام نشد") {
+                        target.delete()
+                    }
                 }) { Text("حذف") }
             },
             dismissButton = {
