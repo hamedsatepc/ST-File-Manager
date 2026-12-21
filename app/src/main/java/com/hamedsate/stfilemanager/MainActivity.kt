@@ -252,22 +252,21 @@ private fun FileManagerScreen() {
         files = withContext(Dispatchers.IO) {
             runCatching {
                 if (query.isNotBlank() || category != "همه") {
-                    val results = root.walkTopDown()
+                    root.walkTopDown()
                         .onEnter { directory ->
                             val path = directory.absolutePath
                             !isRestrictedPath(path) &&
                                 (includeHidden || directory == root || !directory.name.startsWith("."))
                         }
                         .filter { file ->
-                            file.isFile &&
-                                !isRestrictedPath(file.absolutePath) &&
+                            !isRestrictedPath(file.absolutePath) &&
                                 (includeHidden || !file.name.startsWith(".")) &&
                                 (query.isBlank() || file.name.contains(query, ignoreCase = true)) &&
-                                matchesCategory(file, category)
+                                if (category == "پوشه‌ها") file.isDirectory && file != root
+                                else file.isFile && matchesCategory(file, category)
                         }
                         .take(500)
                         .toList()
-                    results
                 } else {
                     folder.listFiles()?.filter { file ->
                         (includeHidden || !file.name.startsWith(".")) &&
@@ -385,6 +384,7 @@ private fun FileManagerScreen() {
     if (!hasAccess) {
         StoragePermissionScreen(
             isAndroid10 = Build.VERSION.SDK_INT == Build.VERSION_CODES.Q,
+            isSpecialAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
             onRequestAccess = { requestStorageAccess() }
         )
         return
@@ -833,6 +833,7 @@ private fun FileManagerScreen() {
 @Composable
 private fun StoragePermissionScreen(
     isAndroid10: Boolean,
+    isSpecialAccess: Boolean,
     onRequestAccess: () -> Unit
 ) {
     Column(
@@ -841,7 +842,7 @@ private fun StoragePermissionScreen(
         verticalArrangement = Arrangement.Center
     ) {
         androidx.compose.foundation.Image(
-            painter = painterResource(id = R.mipmap.ic_launcher),
+            painter = painterResource(id = R.drawable.ic_launcher_foreground),
             contentDescription = "آیکون مدیر فایل ST",
             modifier = Modifier.size(112.dp)
         )
@@ -871,7 +872,11 @@ private fun StoragePermissionScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "در صفحه تنظیمات، گزینه «Allow access to manage all files» را برای ST File Manager فعال کن و به برنامه برگرد.",
+            if (isSpecialAccess) {
+                "در صفحه تنظیمات، گزینه «Allow access to manage all files» را برای ST File Manager فعال کن و به برنامه برگرد."
+            } else {
+                "در پنجره بعدی اجازه خواندن و نوشتن حافظه را تأیید کن."
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
