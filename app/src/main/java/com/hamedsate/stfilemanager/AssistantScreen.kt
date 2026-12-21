@@ -1,13 +1,11 @@
 package com.hamedsate.stfilemanager
 
-import android.os.Environment
+import android.app.ActivityManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,15 +14,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,13 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-private data class AssistantChatItem(
+private data class OfflineChatMessage(
     val id: Long,
     val role: String,
     val text: String
@@ -63,99 +60,119 @@ fun AssistantScreen(
     onBack: () -> Unit,
     onOpenStorageAnalysis: () -> Unit
 ) {
-    androidx.activity.compose.BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var savedConfig by remember { mutableStateOf(AssistantConfigStore.load(context)) }
-    var showSettings by remember { mutableStateOf(savedConfig == null) }
-    var baseUrl by remember { mutableStateOf(savedConfig?.baseUrl ?: "https://api.openai.com/v1") }
-    var model by remember { mutableStateOf(savedConfig?.model.orEmpty()) }
-    var apiKey by remember { mutableStateOf("") }
-    var settingsMessage by remember { mutableStateOf<String?>(null) }
-    var testingConnection by remember { mutableStateOf(false) }
+    val aiSession = remember { OfflineAiSession(context) }
+
+    var modelInstalled by remember { mutableStateOf(OfflineModelInstaller.isInstalled(context)) }
+    var preparing by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var downloadedText by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var modelReady by remember { mutableStateOf(false) }
+    var generating by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+
+    val memoryManager = remember { context.getSystemService(ActivityManager::class.java) }
+    val lowRamDevice = remember { memoryManager?.isLowRamDevice == true }
+
     val chat = remember {
         mutableStateListOf(
-            AssistantChatItem(
+            OfflineChatMessage(
                 id = 1L,
                 role = "assistant",
-                text = "سلام! من دستیار هوشمند ST هستم. می‌توانم درباره مدیریت فایل‌ها راهنمایی کنم، گزارش حافظه را به‌صورت محلی تحلیل کنم و به پرسش‌های عمومی پاسخ بدهم. برای گفت‌وگوی آنلاین، اتصال یک سرویس سازگار با API چت را در تنظیمات وارد کن."
+                text = "سلام! من ST AI هستم و روی همین گوشی اجرا می‌شوم. پس از دریافت مدل، برای پاسخ دادن به اینترنت یا کلید API نیاز ندارم."
             )
         )
+    }
+
+    suspend fun prepareModel() {
+        if (preparing || modelReady) return
+        preparing = true
+        statusMessage = null
+        val result = runCatching { aiSession.initialize() }
+        result.onSuccess {
+            modelReady = true
+            statusMessage = null
+        }.onFailure {
+            statusMessage = it.message ?: "راه‌اندازی مدل ناموفق بود."
+            modelReady = false
+        }
+        preparing = false
+    }
+
+    fun startDownload() {
+        if (downloading || preparing) return
+        downloading = true
+        downloadProgress = 0f
+        downloadedText = "در حال اتصال به مخزن مدل…"
+        statusMessage = null
+        downloadJob = scope.launch {
+            val result = runCatching {
+                OfflineModelInstaller.download(context) { received, total ->
+                    if (total > 0L) downloadProgress = received.toFloat() / total.toFloat()
+                    downloadedText = "${OfflineModelInstaller.formatBytes(received)} از ${if (total > 0L) OfflineModelInstaller.formatBytes(total) else "در حال دریافت"}"
+                }
+            }
+            result.onSuccess {
+                modelInstalled = true
+                downloadedText = "مدل با موفقیت دریافت شد."
+            }.onFailure {
+                statusMessage = it.message ?: "دریافت مدل ناموفق بود."
+            }
+            downloading = false
+            downloadJob = null
+            if (modelInstalled) prepareModel()
+        }
+    }
+
+    fun leaveScreen() {
+        if (generating || preparing) return
+        if (downloading) {
+            downloadJob?.cancel()
+            downloadJob = null
+        }
+        scope.launch {
+            runCatching { aiSession.close() }
+            onBack()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (modelInstalled) prepareModel()
     }
 
     LaunchedEffect(chat.size) {
         if (chat.isNotEmpty()) listState.animateScrollToItem(chat.lastIndex)
     }
 
-    fun activeConfig(): AiProviderConfig? = savedConfig?.takeIf { it.isReady }
-
-    fun sendMessage() {
-        val prompt = input.trim()
-        if (prompt.isBlank() || sending) return
-        input = ""
-        chat.add(AssistantChatItem(System.currentTimeMillis(), "user", prompt))
-        sending = true
-        scope.launch {
-            val result = runCatching {
-                if (isLocalStorageQuestion(prompt)) {
-                    withContext(Dispatchers.IO) { buildLocalStorageAnswer() }
-                } else {
-                    val config = activeConfig()
-                        ?: throw IllegalStateException("برای پاسخ هوشمند آنلاین، از دکمه تنظیمات اتصال AI را پیکربندی کن.")
-                    val history = chat
-                        .filter { it.role == "user" || it.role == "assistant" }
-                        .takeLast(16)
-                        .map { AiChatMessage(it.role, it.text) }
-                    withContext(Dispatchers.IO) {
-                        AiChatClient.complete(config, history, ST_ASSISTANT_SYSTEM_PROMPT)
-                    }
-                }
-            }
-            result.onSuccess { answer ->
-                chat.add(AssistantChatItem(System.currentTimeMillis() + 1, "assistant", answer))
-            }.onFailure { error ->
-                chat.add(
-                    AssistantChatItem(
-                        System.currentTimeMillis() + 2,
-                        "assistant",
-                        error.message ?: "ارتباط با دستیار انجام نشد."
-                    )
-                )
-            }
-            sending = false
-        }
-    }
+    androidx.activity.compose.BackHandler(enabled = !generating && !preparing, onBack = ::leaveScreen)
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("ST AI Assistant", fontWeight = FontWeight.Bold)
+                        Text("ST AI آفلاین", fontWeight = FontWeight.Bold)
                         Text(
-                            if (savedConfig?.isReady == true) "اتصال AI پیکربندی شده" else "حالت محلی • اتصال آنلاین تنظیم نشده",
+                            when {
+                                modelReady -> "مدل محلی آماده است • بدون اینترنت"
+                                preparing -> "در حال آماده‌سازی مدل روی گوشی…"
+                                downloading -> "در حال دریافت یک‌باره مدل"
+                                modelInstalled -> "مدل دریافت شده؛ آماده راه‌اندازی"
+                                else -> "دستیار هوشمند محلی"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = ::leaveScreen, enabled = !generating && !preparing) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "بازگشت")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        baseUrl = savedConfig?.baseUrl ?: "https://api.openai.com/v1"
-                        model = savedConfig?.model.orEmpty()
-                        apiKey = ""
-                        settingsMessage = null
-                        showSettings = true
-                    }) {
-                        Icon(Icons.Default.Settings, contentDescription = "تنظیمات هوش مصنوعی")
                     }
                 }
             )
@@ -171,14 +188,63 @@ fun AssistantScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("دستیار فایل و هوش مصنوعی", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Text("Qwen3 • 0.6B • نسخه فشرده", fontWeight = FontWeight.Bold)
+                    }
                     Text(
-                        "درخواست‌هایی مثل «فایل‌های حجیم را پیدا کن» روی خود گوشی تحلیل می‌شوند. چت عمومی به سرویس آنلاین انتخابی تو وصل می‌شود.",
+                        "مدل حدود ۳۲۸ مگابایت است. فقط برای دانلود اولیه اینترنت لازم داری؛ بعد از آن پردازش پیام‌ها کاملاً روی گوشی انجام می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(onClick = onOpenStorageAnalysis, modifier = Modifier.fillMaxWidth()) {
-                        Text("بازکردن تحلیل کامل حافظه")
+                    if (lowRamDevice) {
+                        Text(
+                            "هشدار: گوشی در گروه دستگاه‌های کم‌رم شناسایی شده و ممکن است اجرای مدل با کندی یا کمبود حافظه روبه‌رو شود.",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (!modelInstalled) {
+                        Button(
+                            onClick = ::startDownload,
+                            enabled = !downloading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Text("  دریافت مدل آفلاین (حدود ۳۲۸ مگابایت)")
+                        }
+                    } else if (!modelReady) {
+                        Button(
+                            onClick = { scope.launch { prepareModel() } },
+                            enabled = !preparing && !downloading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (preparing) CircularProgressIndicator()
+                            else Text("راه‌اندازی دستیار آفلاین")
+                        }
+                    }
+                    if (downloading) {
+                        LinearProgressIndicator(
+                            progress = downloadProgress,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(downloadedText, style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = { downloadJob?.cancel() }) { Text("لغو دانلود") }
+                    }
+                    if (preparing) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator()
+                            Text("مدل در حال بارگذاری است؛ ممکن است کمی طول بکشد.")
+                        }
+                    }
+                    statusMessage?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenStorageAnalysis,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("بازکردن تحلیل حافظه ST")
                     }
                 }
             }
@@ -209,16 +275,8 @@ fun AssistantScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
-                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                                Text(message.text.ifBlank { if (generating && !fromUser) "در حال فکر کردن…" else "" })
                             }
-                        }
-                    }
-                }
-                if (sending) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator()
-                            Text("در حال دریافت پاسخ…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -229,164 +287,52 @@ fun AssistantScreen(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    enabled = !sending,
-                    placeholder = { Text("از ST AI چیزی بپرس…") },
+                    enabled = modelReady && !generating,
+                    placeholder = { Text(if (modelReady) "پیامت را بنویس…" else "ابتدا مدل آفلاین را آماده کن") },
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
                 )
-                IconButton(enabled = input.isNotBlank() && !sending, onClick = ::sendMessage) {
+                IconButton(
+                    enabled = modelReady && input.isNotBlank() && !generating,
+                    onClick = {
+                        val prompt = input.trim()
+                        if (prompt.isNotEmpty()) {
+                            input = ""
+                            val userId = System.currentTimeMillis()
+                            val replyId = userId + 1L
+                            chat.add(OfflineChatMessage(userId, "user", prompt))
+                            chat.add(OfflineChatMessage(replyId, "assistant", ""))
+                            generating = true
+                            scope.launch {
+                                val result = runCatching {
+                                    aiSession.generate(prompt) { part ->
+                                        val index = chat.indexOfFirst { it.id == replyId }
+                                        if (index >= 0) {
+                                            chat[index] = chat[index].copy(text = chat[index].text + part)
+                                        }
+                                    }
+                                }
+                                result.onFailure { error ->
+                                    val index = chat.indexOfFirst { it.id == replyId }
+                                    if (index >= 0) {
+                                        chat[index] = chat[index].copy(
+                                            text = error.message ?: "تولید پاسخ انجام نشد."
+                                        )
+                                    }
+                                }
+                                generating = false
+                            }
+                        }
+                    }
+                ) {
                     Icon(Icons.Default.Send, contentDescription = "ارسال پیام", tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Text(
-                "حریم خصوصی: در حالت آنلاین، متن پیام‌ها برای سرویس انتخابی ارسال می‌شود. فایل‌ها و محتوای آن‌ها بدون اقدام و اجازه جداگانه ارسال نمی‌شوند.",
+                "حریم خصوصی: پیام‌ها برای تولید پاسخ به اینترنت ارسال نمی‌شوند. تاریخچه چت فعلاً فقط تا وقتی این صفحه باز است نگهداری می‌شود.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
-
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("اتصال سرویس هوش مصنوعی") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "هر سرویس سازگار با قالب Chat Completions می‌تواند متصل شود. کلید API با Android Keystore رمزنگاری و فقط روی همین دستگاه نگهداری می‌شود.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it },
-                        label = { Text("آدرس پایه HTTPS") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-                    )
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = { Text("نام مدل") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text(if (savedConfig?.isReady == true) "کلید جدید (خالی = حفظ کلید قبلی)" else "کلید API") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-                    )
-                    settingsMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    Button(onClick = {
-                        val keyToSave = apiKey.ifBlank { savedConfig?.apiKey.orEmpty() }
-                        val config = AiProviderConfig(baseUrl.trim(), model.trim(), keyToSave)
-                        runCatching {
-                            AiChatClient.validateEndpoint(config.baseUrl)
-                            require(config.model.isNotBlank()) { "نام مدل را وارد کن." }
-                            require(config.apiKey.isNotBlank()) { "کلید API را وارد کن." }
-                            AssistantConfigStore.save(context, config)
-                        }.onSuccess {
-                            savedConfig = config
-                            apiKey = ""
-                            settingsMessage = null
-                            showSettings = false
-                        }.onFailure {
-                            settingsMessage = it.message ?: "ذخیره تنظیمات انجام نشد."
-                        }
-                    }) { Text("ذخیره امن") }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        enabled = !testingConnection && (savedConfig?.isReady == true || apiKey.isNotBlank()),
-                        onClick = {
-                            testingConnection = true
-                            val testConfig = AiProviderConfig(
-                                baseUrl.trim(),
-                                model.trim(),
-                                apiKey.ifBlank { savedConfig?.apiKey.orEmpty() }
-                            )
-                            scope.launch {
-                                val result = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        AiChatClient.complete(
-                                            testConfig,
-                                            listOf(AiChatMessage("user", "فقط بنویس: اتصال برقرار است.")),
-                                            ST_ASSISTANT_SYSTEM_PROMPT
-                                        )
-                                    }
-                                }
-                                settingsMessage = result.fold(
-                                    onSuccess = { "اتصال موفق بود." },
-                                    onFailure = { it.message ?: "اتصال ناموفق بود." }
-                                )
-                                testingConnection = false
-                            }
-                        }
-                    ) {
-                        Text(if (testingConnection) "در حال آزمایش…" else "آزمایش اتصال")
-                    }
-                    if (savedConfig?.isReady == true) {
-                        TextButton(onClick = {
-                            AssistantConfigStore.clear(context)
-                            savedConfig = null
-                            apiKey = ""
-                            settingsMessage = "تنظیمات اتصال حذف شد."
-                        }) { Text("حذف تنظیمات اتصال") }
-                    }
-                }
-            },
-            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("بستن") } }
-        )
-    }
-}
-
-private const val ST_ASSISTANT_SYSTEM_PROMPT = """
-You are ST AI, a precise and helpful Android file-management assistant.
-Answer in the language used by the user. Be concise but explain important steps.
-You can explain file operations and analyze local storage summaries when provided.
-Never claim that you have changed, moved, deleted, uploaded, or opened a file unless the app confirms that operation.
-Never ask the user to paste passwords, private keys, or sensitive file contents into chat.
-Do not request or expose file contents unless the user explicitly chooses to share them.
-For destructive operations, explain the impact and require explicit confirmation through the app UI.
-"""
-
-private fun isLocalStorageQuestion(text: String): Boolean {
-    val value = text.lowercase()
-    val terms = listOf("فایل حجیم", "فایل بزرگ", "فایل تکراری", "تحلیل حافظه", "فضای حافظه", "حافظه گوشی", "چه چیزی فضا", "چی فضا")
-    return terms.any(value::contains)
-}
-
-private fun buildLocalStorageAnswer(): String {
-    val root = Environment.getExternalStorageDirectory().canonicalFile
-    val report = StorageAnalyzer.analyze(root, largestLimit = 8, maxFiles = 12_000, maxDepth = 14)
-    return buildString {
-        appendLine("گزارش محلی حافظه آماده شد.")
-        appendLine("تعداد فایل‌های بررسی‌شده: ${report.scannedFiles}")
-        appendLine("حجم مجموع فایل‌های بررسی‌شده: ${formatAssistantBytes(report.scannedBytes)}")
-        appendLine("گروه فایل‌های تکراری: ${report.duplicateGroups.size}")
-        appendLine()
-        appendLine("بزرگ‌ترین فایل‌ها:")
-        report.largestFiles.forEachIndexed { index, entry ->
-            appendLine("${index + 1}. ${entry.file.name} — ${formatAssistantBytes(entry.sizeBytes)}")
-        }
-        if (report.wasTruncated) appendLine("\nتوجه: اسکن به محدودیت تعداد یا عمق رسید و کامل نبود.")
-        if (report.unreadableEntries > 0) appendLine("موارد غیرقابل‌خواندن: ${report.unreadableEntries}")
-        appendLine("\nاین اطلاعات فقط روی دستگاه تحلیل شد و به سرویس آنلاین فرستاده نشد.")
-    }
-}
-
-private fun formatAssistantBytes(bytes: Long): String {
-    if (bytes < 1024L) return "$bytes B"
-    val units = listOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var index = -1
-    do {
-        value /= 1024.0
-        index++
-    } while (value >= 1024.0 && index < units.lastIndex)
-    return String.format(java.util.Locale.US, "%.1f %s", value, units[index.coerceAtMost(units.lastIndex)])
 }
