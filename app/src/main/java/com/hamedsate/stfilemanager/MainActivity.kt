@@ -174,6 +174,7 @@ private fun FileManagerScreen() {
     var showAbout by remember { mutableStateOf(false) }
     var showAndroidDataNote by remember { mutableStateOf(false) }
     var showDeviceTools by remember { mutableStateOf(false) }
+    var showStorageAnalysis by remember { mutableStateOf(false) }
 
     val legacyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -396,6 +397,11 @@ private fun FileManagerScreen() {
         return
     }
 
+    if (showStorageAnalysis) {
+        StorageAnalysisScreen(onBack = { showStorageAnalysis = false })
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -508,6 +514,11 @@ private fun FileManagerScreen() {
                                     showMoreMenu = false
                                     requestStorageAccess()
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("تحلیل حافظه ST") },
+                                leadingIcon = { Icon(Icons.Default.Storage, null) },
+                                onClick = { showMoreMenu = false; showStorageAnalysis = true }
                             )
                             DropdownMenuItem(
                                 text = { Text("ابزارهای گوشی و چیدمان خانه") },
